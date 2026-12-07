@@ -1,0 +1,65 @@
+name: Build AI TEACHER APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+    paths:
+      - '*.zip'
+      - '.github/workflows/android.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Extract Android project
+        shell: bash
+        run: |
+          mapfile -t archives < <(find . -maxdepth 1 -type f -iname '*.zip' -print)
+          if [ "${#archives[@]}" -ne 1 ]; then
+            echo "Expected one project ZIP; found ${#archives[@]}"
+            exit 1
+          fi
+          mkdir -p /tmp/ai-teacher-source
+          unzip -q "${archives[0]}" -d /tmp/ai-teacher-source
+          settings_file=$(find /tmp/ai-teacher-source -type f \( -name settings.gradle -o -name settings.gradle.kts \) -print -quit)
+          if [ -z "$settings_file" ]; then
+            echo "No Gradle settings file found in ZIP"
+            exit 1
+          fi
+          project_dir=$(dirname "$settings_file")
+          cp -a "$project_dir"/. .
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK and NDK
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+
+      - name: Build APK
+        run: gradle --no-daemon assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: AI-TEACHER-APK
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 30
